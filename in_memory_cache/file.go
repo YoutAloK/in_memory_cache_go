@@ -1,33 +1,51 @@
 package in_memory_cache
 
+import (
+	"sync"
+	"time"
+)
+
 type CacheItem struct {
-	Key   string
-	Value interface{}
+	Key       string
+	Value     interface{}
+	ExpiresAt time.Time
 }
 
-var storage = make(map[string]interface{})
-
-func NewCache() *CacheItem {
-	return &CacheItem{}
+type Cache struct {
+	data map[string]CacheItem
+	mu   sync.Mutex
 }
 
-func Set(key string, value interface{}) bool {
-	storage[key] = value
-	return true
+func NewCache() *Cache {
+	return &Cache{
+		data: make(map[string]CacheItem),
+	}
 }
 
-func Get(key string) *CacheItem {
-	value, exists := storage[key]
+func (c *Cache) Set(key string, value interface{}, ttl time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.data[key] = CacheItem{
+		Key:       key,
+		Value:     value,
+		ExpiresAt: time.Now().Add(ttl),
+	}
+}
+
+func (c *Cache) Get(key string) (interface{}, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	item, exists := c.data[key]
+
 	if !exists {
-		return nil
+		return nil, false
 	}
-	return &CacheItem{
-		Key:   key,
-		Value: value,
-	}
-}
 
-func Delete(key string) bool {
-	delete(storage, key)
-	return true
+	if time.Now().After(item.ExpiresAt) {
+		delete(c.data, key)
+		return nil, false
+	}
+	return item.Value, true
 }
